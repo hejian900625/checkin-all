@@ -32,7 +32,6 @@ $Jobs = @(
     [pscustomobject]@{ Name = 'Trae';      Dir = 'trae-checkin';   Timeout = 300; Note = 'api.trae.cn';        Tolerate = @() },
     [pscustomobject]@{ Name = 'Qoder';     Dir = 'qoder-checkin';  Timeout = 300; Note = 'openapi.qoder.com.cn'; Tolerate = @() },
     [pscustomobject]@{ Name = 'MiniMax';   Dir = 'mm-checkin';     Timeout = 300; Note = 'agent.minimax.cn';   Tolerate = @() },
-    [pscustomobject]@{ Name = 'Doubao';    Dir = 'doubao-checkin'; Timeout = 420; Note = 'www.doubao.com';     Tolerate = @(1) },
     [pscustomobject]@{ Name = 'Loomy';     Dir = 'loomy-checkin';  Timeout = 180; Note = 'loomyad.xunfei.cn';  Tolerate = @() }
 )
 
@@ -174,7 +173,6 @@ $reauthHints = @{
     'Qoder'     = @{ Hint = 'Qoder token expired and cannot be refreshed offline; open the client once'; Command = 'cd ' + (Join-Path $Ws 'qoder-checkin') + '; .\daily.ps1' }
     'Trae'      = @{ Hint = 'Trae token expired (7 days); open the client once'; Command = 'cd ' + (Join-Path $Ws 'trae-checkin') + '; .\daily.ps1' }
     'MiniMax'   = @{ Hint = 'MiniMax refresh token family invalidated; re-login with QR in the client'; Command = 'cd ' + (Join-Path $Ws 'mm-checkin') + '; .\daily.ps1' }
-    'Doubao'    = @{ Hint = 'Doubao cookies expired; open the client once to refresh them'; Command = 'cd ' + (Join-Path $Ws 'doubao-checkin') + '; .\daily.ps1' }
     'WorkBuddy' = @{ Hint = 'WorkBuddy token expired; open the client once'; Command = 'cd ' + (Join-Path $Ws 'wb-checkin') + '; .\daily.ps1' }
 }
 $reauth = @($results | Where-Object { $_.Exit -eq 2 } | ForEach-Object {
