@@ -1,25 +1,26 @@
-# 会话交接文档 —— 六服务每日签到自动化
+# 会话交接文档 —— 五服务每日签到自动化
 
-> 生成时间：2026-11-18 14:45（Asia/Shanghai）
-> 交接人：上一会话（checkin 系列全部逆向 + 部署 + 邮件通知）
+> 初版：2026-11-18 14:45（Asia/Shanghai）
+> 本次修订：2026-12-07 14:52（Doubao 下线，执行器改为五服务；补「余额取最后一条 BALANCE」的实现事实；新增 WorkBuddy 余额口径未结项）
 > 接手须知：先读这份，再读各目录的 README，最后才动代码。
 
 ---
 
 ## 1. 一句话现状
 
-六个桌面 AI 客户端的「每日签到 / 每日领额度」已经全部改成**不开客户端的纯 HTTP 自动化**，由一个 Windows 计划任务 `DailyCheckinAll` 统一调度，跑完自动发汇总邮件到 `181013051@qq.com`。
+五个桌面 AI 客户端的「每日签到 / 每日领额度」已经全部改成**不开客户端的纯 HTTP 自动化**，由一个 Windows 计划任务 `DailyCheckinAll` 统一调度，跑完自动发汇总邮件到 `181013051@qq.com`。
+
+DoubaoWork 已于 2026-12 从调度中移除（`882607f`），`doubao-checkin` 目录保留作归档，细节见**附录 A**。
 
 | 服务 | 桌面程序 | 签到机制 | 当前状态 |
 | --- | --- | --- | --- |
-| WorkBuddy | `D:\Program Files\WorkBuddy` | 领 100 积分/天，有连签 | ✅ 正常（连签 50 天） |
+| WorkBuddy | `D:\Program Files\WorkBuddy` | 领 100 积分/天，有连签 | ✅ 正常（连签 67 天） |
 | Trae CN | `D:\Programs\Trae CN` | 领 100 Credits/天 | ✅ 正常 |
 | Qoder CN | `D:\Program Files\Qoder CN` | 领 100 Credits/天（活动制） | ✅ 正常 |
 | MiniMax Code | `D:\Program Files\MiniMax Code` | 7 天签到表，当天 1000 点 | ✅ 正常 |
-| DoubaoWork | `D:\Program Files\DoubaoWork` | 签到 +400 额度 | ⚠️ 服务端恒报 `710010702`（客户端也一样），记 WARN |
 | Loomy（讯飞） | `D:\Program Files\Loomy` | 无签到按钮，每日赠送额度自动刷新 | ✅ 正常 |
 
-计划任务当前状态：`Ready`、`Last Result: 0`、下次 `22:20`。
+计划任务当前状态：`Ready`、`Last Result: 0`、三个触发点 `10:20 / 14:20 / 22:20`，下次 `22:20`。`run.ps1` 的 `$Jobs` 只有上述五项（`run.ps1:30-36`）。
 
 ---
 
@@ -33,8 +34,8 @@ wb-checkin/        WorkBuddy
 trae-checkin/      Trae CN
 qoder-checkin/     Qoder CN
 mm-checkin/        MiniMax Code
-doubao-checkin/    DoubaoWork
 loomy-checkin/     Loomy
+doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 ```
 
 每个子目录的文件分工是固定的：
@@ -59,25 +60,29 @@ loomy-checkin/     Loomy
 | --- | --- | --- |
 | 0 | 已领取 / 今日已领 / 无需操作 | `OK` |
 | 2 | 凭证失效，需要本人重新登录 | `FAIL` + 进 `reauth` 数组 |
-| 1 | 其它错误 | `FAIL`（Doubao 例外，记 `WARN`） |
+| 1 | 其它错误 | `FAIL` |
 | -2 | 超时被杀 | `TIMEOUT` |
 
-### 两件必须记住的实现约束
+> Doubao 时代曾把它的 `exit 1` 记 `WARN`；它下线后 `$Jobs` 里已无 `Tolerate` 例外，所有非 0 非 2 都是 `FAIL`。
+
+### 三件必须记住的实现约束
 
 1. **`run.ps1` 必须保持纯 ASCII**。计划任务用 `powershell.exe`（5.1），该版本会把 UTF-8 中文字面量解析成语法错误，脚本在解析阶段整体失败——不执行、不写日志、不发邮件，只留 `Last Result: 1`。中文只能写进 `.js`（Node 按 UTF-8 读没问题）。
 2. **`Start-Process -PassThru` 在 5.1 下读不到 `ExitCode`**（有重定向输出时恒为空）。现在每个任务套一层临时 wrapper `.ps1`，wrapper 把 `$LASTEXITCODE` 写进哨兵文件，父进程读文件取值。
+3. **余额只认最后一条 `BALANCE`**。`run.ps1:91-93` 用 `BALANCE\s+\{.*\}` 过滤后 `Select-Object -Last 1`。所以各 `claim.js` 里「真实领取成功后**重查余额**、再输出一条 `BALANCE`」的写法才是有效的——旧的、领取前的余额会被后一条覆盖。今天已按此改造 WorkBuddy / Trae / Qoder / MiniMax / Loomy 五个 `claim.js`，但因为当天都已签过，走的是「今日已签」分支，**领取后重查那段代码尚未在真实领取场景跑过**，下个自然日首次领取时要复查 `last-run.json` 的 `Balance` 是否已含当天新增。
 
-这两条已在 `checkin-all\README.md` 的「改动守则」章节，附有验证命令。
+这两条 ASCII / 退出码的坑已在 `checkin-all\README.md` 的「改动守则」章节，附有验证命令。
 
 ### 其他机制
 
 - `Wait-Network`：开跑前最多等 180 秒到 DNS 可用（开机补跑时网络常常还没起来）。
 - 单服务 `fetch failed` / `ENOTFOUND` / `getaddrinfo` / `ETIMEDOUT` / `ECONNREFUSED` → 20 秒后重试一次。
 - 结果写 `last-run.json`（UTF-8 无 BOM），字段：`at` / `overall` / `reauth[]` / `jobs[]`，每个 job 有 `Name / Exit / Elapsed / State / Tail / Balance`。
+- 超时：WorkBuddy / Trae / Qoder / MiniMax 各 300 秒，Loomy 180 秒。
 
 ---
 
-## 4. 六个服务的凭证来源（最容易出问题的地方）
+## 4. 五个服务的凭证来源（最容易出问题的地方）
 
 | 服务 | 凭证位置 | 刷新能力 | 失效表现 |
 | --- | --- | --- | --- |
@@ -85,8 +90,9 @@ loomy-checkin/     Loomy
 | Trae | `%APPDATA%\Trae CN\User\globalStorage\storage.json` 的 `iCubeAuthInfo://icube.cloudide`，用 `trae-checkin\byteCrypto.js` 离线解密 | **不能刷新**（`ExchangeToken` 恒 `20403 Token device not match`），token 7 天有效，靠客户端续期 | `exit 2` |
 | Qoder | `%APPDATA%\com.qodercn.app.stable\auth.v1.dat`，Chromium v10 AES-256-GCM，DPAPI 解 `Local State` 的 `os_crypt.encrypted_key` | 无 refresh 接口；token 有效到 2026-11-16 后靠客户端续期 | `exit 2` |
 | MiniMax | `~\.mavis\auth\prod\cn\mcode-public\auth.json` + `auth-state.json` | `POST https://account.minimax.cn/oauth2/token`（refresh_token grant） | `invalid_grant` → `exit 2` |
-| Doubao | `~\.doubao-checkin\cookies.json`（29 条 doubao.com cookie，由 `grab-cookies.js` 通过 CDP 导出） | 无；cookie 过期需重抓 | `exit 2` |
 | Loomy | `~\.loomy-checkin\session.json`（`login.js` 落盘） | 无 refresh token，session 约 14 天 | `exit 2` |
+
+> Doubao 的 cookie 方案（`~\.doubao-checkin\cookies.json` + CDP `grab-cookies.js`）随下线一并归档，见附录 A。
 
 ### ⚠️ MiniMax 的刷新纪律（血泪教训，不能改）
 
@@ -105,6 +111,7 @@ loomy-checkin/     Loomy
 - 头：`Authorization: Bearer <accessToken>`、`X-User-Id`、可选 `X-Device-Token`（TuringShield）
 - 码：`0` 成功 / `1001` 已签到 / `1002` 无资格 / `1003` 活动结束
 - 余额：`POST /billing/meter/get-user-resource-summary` → `Packages[].CycleRemainCapacity` 求和，**必须带 UA + `Accept-Language: zh`**，否则 `10085 请求不合法`
+- 口径未结项：服务端 2026-12-07 返回 3346，客户端界面显示 3446，差 100，见第 8 节
 
 ### Trae CN
 - 签到：`POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/status` / `claim`，body `{"req_source":1}`
@@ -125,13 +132,6 @@ loomy-checkin/     Loomy
 - 余额：`GET /minimax-cloud/api/v1/credit/details?page_size=100` → `details[].remaining_amount` 求和（**必须 page_size=100**，默认只回 20 条）
 - query 参数一长串（`device_platform/biz_id=3/app_id=3001/uuid/device_id/.../client=desktop`），照抄 `mm-checkin\claim.js`
 
-### DoubaoWork
-- 状态：`POST https://www.doubao.com/alice/ug/campaign/v3/detail/`，body `{"campaign_group_code":"pc_incentive_task_mvp_v3"}`
-- 签到：`POST /alice/ug/campaign/landing/checkin`，body `{"scene":"pc_incentive_task_mvp_v3"}` → **恒 `710010702`**
-- 参数组必须是 `work_desktop`（`aid=497858&web_platform=work_desktop&doubao_pc_version=5.74.35&version_code=20800&...`），加 `Agw-Js-Conv: str` 头，UA 后缀 `SamanthaDoubaoWork/2.31.10`
-- **不需要 `a_bogus`**（读接口不带签名也 200）
-- 已知结论：该账号本周期 25 天签到额度已用完（`quota/records` 拉全量确认），且服务端接口本身对任何人报错，客户端点「立即签到」同样 toast 失败。**不是我们构造的问题**，等接口恢复后计划任务会自动补签。
-
 ### Loomy
 - 登录：`https://account.xfinfr.com`，HMAC-SHA1 签名（见 `loomy-checkin\sign.js`）
 - 每日额度：`POST https://loomyad.xunfei.cn/api/v1/points/first-login`，body `{}`（幂等，`alreadyProcessed`）
@@ -144,7 +144,7 @@ loomy-checkin/     Loomy
 
 - `checkin-all\mail.js`：纯 Node 标准库 SMTP 客户端（隐式 TLS + AUTH LOGIN），无第三方依赖。支持 `--test` / `--probe` / `--dry` / `--state`。
 - `checkin-all\mail.json`：163 凭据（`hejian0625@163.com` + 授权码），ACL 已收紧；无凭据时 `exit 3` 静默跳过。
-- 主题：正常 `✅ 签到全部正常 · 时间 · 5/6`；有异常 `⚠️ 签到有异常`；有 `exit 2` 时 `🔐 需要重新登录 · <服务名> · 时间`，且正文顶部多一块黄底提示（含失效原因 + 恢复命令）。
+- 主题：正常 `✅ 签到全部正常 · 时间 · 5/5`；有异常 `⚠️ 签到有异常`；有 `exit 2` 时 `🔐 需要重新登录 · <服务名> · 时间`，且正文顶部多一块黄底提示（含失效原因 + 恢复命令）。
 - 正文表格五列：服务 / 状态 / 退出码 / 耗时 / 剩余额度，每行下面附该服务最后几行日志。
 - **剩余额度取的是真实余额，不是累计获得**。历史上错用过 `total_credits`（WorkBuddy 显示 4800，真实 3040.64），已修正。
 
@@ -162,9 +162,24 @@ loomy-checkin/     Loomy
 
 ## 8. 交接时仍挂着的事
 
-- **Doubao**：`exit=1` 属服务端问题（`710010702`），已记 `WARN`。如果哪天恢复，`claim.js` 会自动签到成功，无需改代码。可以定期看看 `quota/records` 是否出现 2026-11-08 之后的记录。
-- **凭证续期**：Trae（7 天）、Qoder、Loomy（14 天）都没有可用的 refresh 接口，到期后必须人工处理一次。邮件已经会提示（`🔐 需要重新登录`），但**没有自动化恢复**——如果要做，方向是「检测到 exit 2 时自动拉起对应客户端，等 token 回写后再跑一次」（`daily.ps1` 里已有雏形，靠 `-WindowStyle Minimized`）。
-- ~~`checkin-all\README.md` 第 3 行仍写着「五个签到服务」~~ 已修正：开头与余额章节均按六个服务表述，余额表已补 Loomy。
+### WorkBuddy 余额口径差 100（未结项，2026-12-07）
+
+- 现象：邮件/`last-run.json` 里 WorkBuddy 剩余 3346，客户端界面显示 3446。
+- 已确认的服务端事实：`get-user-resource-summary` 的明细为
+  `TCACA_code_007_nzdH5h4Nl0 CycleTotalCapacity=2846 CycleRemainCapacity=2846 TotalCount=35`
+  `TCACA_code_008_cfWoLwvjU4 CycleTotalCapacity=500 CycleRemainCapacity=500 TotalCount=1`
+  合计 3346，`data.TotalCredits=3346`，`CreditGroups` 为 plan_base 500 / benefit 2846 / 其余 0。
+- 时间线：当天 10:20、10:29 两次调用该接口都返回 **3446**；14:20 起变成 **3346**；14:48:54–14:49:46 连续 8 次采样全部稳定 3346。也就是说服务端余额在当天上午之后掉过 100。
+- 现有取数方式（`Packages[].CycleRemainCapacity` 求和）与该接口自报的 `TotalCredits` 一致，**不是脚本读错**。
+- 未做的一步：抓客户端自己调的余额接口，确认它 3446 的构成（可能是另一个字段或含未入包的赠送额）。方向是复用 `wb-checkin` 的 CDP 思路（`grab-token` 一套，9222 端口）录一次请求，**不要凭猜改口径**。
+
+### 凭证续期
+
+Trae（7 天）、Qoder、Loomy（14 天）都没有可用的 refresh 接口，到期后必须人工处理一次。邮件已经会提示（`🔐 需要重新登录`），但**没有自动化恢复**——如果要做，方向是「检测到 exit 2 时自动拉起对应客户端，等 token 回写后再跑一次」（`daily.ps1` 里已有雏形，靠 `-WindowStyle Minimized`）。
+
+### 领取后重查余额的真实验证
+
+见第 3 节第 3 条：五个 `claim.js` 的「领取后重查」今天一次都没在真实领取路径上跑过，下个自然日首次签到后要核对 `last-run.json` 的 `Balance` 与客户端是否一致。
 
 ---
 
@@ -206,6 +221,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'run.ps1' -Only WorkBudd
 | Trae userId | `1141714038826508` |
 | Qoder userId | `01a0ace3-515c-7776-b5ba-1d995fd51f66` |
 | MiniMax realUserID | `343189884558561281` |
-| Doubao user_id | `3930094726810905` |
 | Loomy userid | `261111092522799027` |
 | WorkBuddy uid | `15d07d30-93b6-4bd4-9761-1879863917a6` |
+
+---
+
+## 附录 A：DoubaoWork（已下线，2026-12）
+
+2026-12-07 的提交 `882607f` 把 Doubao 从 `run.ps1` 的 `$Jobs` 里移除，原因：服务端接口恒报 `710010702`，客户端手动签到同样失败，自动化没有可操作空间。`doubao-checkin` 目录与代码全部保留，不删、不再调度。
+
+- 状态：`POST https://www.doubao.com/alice/ug/campaign/v3/detail/`，body `{"campaign_group_code":"pc_incentive_task_mvp_v3"}`
+- 签到：`POST /alice/ug/campaign/landing/checkin`，body `{"scene":"pc_incentive_task_mvp_v3"}` → 恒 `710010702`
+- 参数组必须是 `work_desktop`（`aid=497858&web_platform=work_desktop&doubao_pc_version=5.74.35&version_code=20800&...`），加 `Agw-Js-Conv: str` 头，UA 后缀 `SamanthaDoubaoWork/2.31.10`
+- **不需要 `a_bogus`**（读接口不带签名也 200）
+- 凭证：`~\.doubao-checkin\cookies.json`（29 条 doubao.com cookie，由 `grab-cookies.js` 通过 CDP 导出），无刷新能力，过期需重抓
+- 已知结论：该账号本周期 25 天签到额度已用完（`quota/records` 拉全量确认），且服务端接口对任何人报错。**不是我们构造的问题**。
+- 账号标识：Doubao user_id `3930094726810905`
+- 若将来要恢复：把 `$Jobs` 里那行加回去，并把 `Tolerate = @(1)` 一并恢复，否则服务端报错会直接算 `FAIL`。
