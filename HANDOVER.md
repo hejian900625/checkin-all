@@ -1,26 +1,26 @@
-# 会话交接文档 —— 五服务每日签到自动化
+# 会话交接文档 —— 四服务每日签到自动化
 
 > 初版：2026-11-18 14:45（Asia/Shanghai）
-> 本次修订：2026-12-07 14:52（Doubao 下线，执行器改为五服务；补「余额取最后一条 BALANCE」的实现事实；新增 WorkBuddy 余额口径未结项）
+> 修订：2026-12-07 14:52（Doubao 下线，改五服务；补「余额取最后一条 BALANCE」；新增 WorkBuddy 余额口径未结项）
+> 修订：2026-12-09 10:25（Qoder 下线，改四服务；连续 9 天无 CLAIMABLE 活动，余额只减不增）
 > 接手须知：先读这份，再读各目录的 README，最后才动代码。
 
 ---
 
 ## 1. 一句话现状
 
-五个桌面 AI 客户端的「每日签到 / 每日领额度」已经全部改成**不开客户端的纯 HTTP 自动化**，由一个 Windows 计划任务 `DailyCheckinAll` 统一调度，跑完自动发汇总邮件到 `181013051@qq.com`。
+四个桌面 AI 客户端的「每日签到 / 每日领额度」已经全部改成**不开客户端的纯 HTTP 自动化**，由一个 Windows 计划任务 `DailyCheckinAll` 统一调度，跑完自动发汇总邮件到 `181013051@qq.com`。
 
-DoubaoWork 已于 2026-12 从调度中移除（`882607f`），`doubao-checkin` 目录保留作归档，细节见**附录 A**。
+两个服务已下线、目录保留作归档：DoubaoWork（`882607f`，见**附录 A**）、Qoder CN（2026-12-09，见**附录 B**）。
 
 | 服务 | 桌面程序 | 签到机制 | 当前状态 |
 | --- | --- | --- | --- |
-| WorkBuddy | `D:\Program Files\WorkBuddy` | 领 100 积分/天，有连签 | ✅ 正常（连签 67 天） |
+| WorkBuddy | `D:\Program Files\WorkBuddy` | 领 100 积分/天，有连签 | ✅ 正常（连签 69 天） |
 | Trae CN | `D:\Programs\Trae CN` | 领 100 Credits/天 | ✅ 正常 |
-| Qoder CN | `D:\Program Files\Qoder CN` | 领 100 Credits/天（活动制） | ✅ 正常 |
-| MiniMax Code | `D:\Program Files\MiniMax Code` | 7 天签到表，当天 1000 点 | ✅ 正常 |
+| MiniMax Code | `D:\Program Files\MiniMax Code` | 7 天签到表，当天 400~1000 点 | ✅ 正常 |
 | Loomy（讯飞） | `D:\Program Files\Loomy` | 无签到按钮，每日赠送额度自动刷新 | ✅ 正常 |
 
-计划任务当前状态：`Ready`、`Last Result: 0`、三个触发点 `10:20 / 14:20 / 22:20`，下次 `22:20`。`run.ps1` 的 `$Jobs` 只有上述五项（`run.ps1:30-36`）。
+计划任务当前状态：`Ready`、`Last Result: 0`、三个触发点 `10:20 / 14:20 / 22:20`。`run.ps1` 的 `$Jobs` 只有上述四项（`run.ps1:30-35`）。
 
 ---
 
@@ -32,9 +32,9 @@ DoubaoWork 已于 2026-12 从调度中移除（`882607f`），`doubao-checkin` �
 checkin-all/       统一执行器 + 邮件（核心，改动从这里开始）
 wb-checkin/        WorkBuddy
 trae-checkin/      Trae CN
-qoder-checkin/     Qoder CN
 mm-checkin/        MiniMax Code
 loomy-checkin/     Loomy
+qoder-checkin/     Qoder CN（已下线，不调度，仅归档）
 doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 ```
 
@@ -69,30 +69,27 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 
 1. **`run.ps1` 必须保持纯 ASCII**。计划任务用 `powershell.exe`（5.1），该版本会把 UTF-8 中文字面量解析成语法错误，脚本在解析阶段整体失败——不执行、不写日志、不发邮件，只留 `Last Result: 1`。中文只能写进 `.js`（Node 按 UTF-8 读没问题）。
 2. **`Start-Process -PassThru` 在 5.1 下读不到 `ExitCode`**（有重定向输出时恒为空）。现在每个任务套一层临时 wrapper `.ps1`，wrapper 把 `$LASTEXITCODE` 写进哨兵文件，父进程读文件取值。
-3. **余额只认最后一条 `BALANCE`**。`run.ps1:91-93` 用 `BALANCE\s+\{.*\}` 过滤后 `Select-Object -Last 1`。所以各 `claim.js` 里「真实领取成功后**重查余额**、再输出一条 `BALANCE`」的写法才是有效的——旧的、领取前的余额会被后一条覆盖。今天已按此改造 WorkBuddy / Trae / Qoder / MiniMax / Loomy 五个 `claim.js`，但因为当天都已签过，走的是「今日已签」分支，**领取后重查那段代码尚未在真实领取场景跑过**，下个自然日首次领取时要复查 `last-run.json` 的 `Balance` 是否已含当天新增。
-
-这两条 ASCII / 退出码的坑已在 `checkin-all\README.md` 的「改动守则」章节，附有验证命令。
+3. **余额只认最后一条 `BALANCE`**。`run.ps1:90-92` 用 `BALANCE\s+\{.*\}` 过滤后 `Select-Object -Last 1`。所以各 `claim.js` 里「真实领取成功后**重查余额**、再输出一条 `BALANCE`」的写法才是有效的——旧的、领取前的余额会被后一条覆盖。四个存活服务的 `claim.js` 都已按此改造；「领取后重查」在真实领取场景的验证情况见第 8 节。
 
 ### 其他机制
 
 - `Wait-Network`：开跑前最多等 180 秒到 DNS 可用（开机补跑时网络常常还没起来）。
 - 单服务 `fetch failed` / `ENOTFOUND` / `getaddrinfo` / `ETIMEDOUT` / `ECONNREFUSED` → 20 秒后重试一次。
 - 结果写 `last-run.json`（UTF-8 无 BOM），字段：`at` / `overall` / `reauth[]` / `jobs[]`，每个 job 有 `Name / Exit / Elapsed / State / Tail / Balance`。
-- 超时：WorkBuddy / Trae / Qoder / MiniMax 各 300 秒，Loomy 180 秒。
+- 超时：WorkBuddy / Trae / MiniMax 各 300 秒，Loomy 180 秒。
 
 ---
 
-## 4. 五个服务的凭证来源（最容易出问题的地方）
+## 4. 四个服务的凭证来源（最容易出问题的地方）
 
 | 服务 | 凭证位置 | 刷新能力 | 失效表现 |
 | --- | --- | --- | --- |
 | WorkBuddy | `%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\workbuddy-desktop.info`（字段级加密，主密钥在 `~\.workbuddy\keyblob`，**Node 无法纯离线解密**） | 靠客户端启动回写；失败时 `daily.ps1` 最小化拉起客户端抓 | `exit 2` |
 | Trae | `%APPDATA%\Trae CN\User\globalStorage\storage.json` 的 `iCubeAuthInfo://icube.cloudide`，用 `trae-checkin\byteCrypto.js` 离线解密 | **不能刷新**（`ExchangeToken` 恒 `20403 Token device not match`），token 7 天有效，靠客户端续期 | `exit 2` |
-| Qoder | `%APPDATA%\com.qodercn.app.stable\auth.v1.dat`，Chromium v10 AES-256-GCM，DPAPI 解 `Local State` 的 `os_crypt.encrypted_key` | 无 refresh 接口；token 有效到 2026-11-16 后靠客户端续期 | `exit 2` |
 | MiniMax | `~\.mavis\auth\prod\cn\mcode-public\auth.json` + `auth-state.json` | `POST https://account.minimax.cn/oauth2/token`（refresh_token grant） | `invalid_grant` → `exit 2` |
 | Loomy | `~\.loomy-checkin\session.json`（`login.js` 落盘） | 无 refresh token，session 约 14 天 | `exit 2` |
 
-> Doubao 的 cookie 方案（`~\.doubao-checkin\cookies.json` + CDP `grab-cookies.js`）随下线一并归档，见附录 A。
+> Qoder（`%APPDATA%\com.qodercn.app.stable\auth.v1.dat`，Chromium v10 AES-256-GCM + DPAPI）已下线，凭证方案见附录 B。
 
 ### ⚠️ MiniMax 的刷新纪律（血泪教训，不能改）
 
@@ -111,32 +108,28 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 - 头：`Authorization: Bearer <accessToken>`、`X-User-Id`、可选 `X-Device-Token`（TuringShield）
 - 码：`0` 成功 / `1001` 已签到 / `1002` 无资格 / `1003` 活动结束
 - 余额：`POST /billing/meter/get-user-resource-summary` → `Packages[].CycleRemainCapacity` 求和，**必须带 UA + `Accept-Language: zh`**，否则 `10085 请求不合法`
-- 口径未结项：服务端 2026-12-07 返回 3346，客户端界面显示 3446，差 100，见第 8 节
+- 口径未结项：2026-12-07 服务端返回 3346、客户端显示 3446，差 100，见第 8 节
 
 ### Trae CN
 - 签到：`POST https://api.trae.cn/trae/api/v2/ug/checkin_credits/status` / `claim`，body `{"req_source":1}`
 - 头：`Authorization: Cloud-IDE-JWT <token>` + `x-device-id` 等设备头
 - **坑**：`~\.trae-cn\trae-jwt-token`（925 字节明文 JWT）**不被 ug 接口接受**，恒 `1001 未认证`；必须用 `storage.json` 里解密出的真实 token（1004 字符）
 - 余额：`POST /trae/api/v2/pay/ide_user_ent_usage` → `total_balance`
-
-### Qoder CN
-- 活动：`GET https://openapi.qoder.com.cn/sash/api/v1/me/campaigns`，**必须带 `Cosy-ClientType: 10`**，否则静默返回空列表
-- 领取：`POST /sash/api/v1/me/campaigns/{campaignId}/claim`（用 **uuid campaignId**，不是 campaignKey，否则 `400 FIELD_VALIDATION_FAILED`）
-- 其他头：`Cosy-MachineId`、`Cosy-MachineToken`（跑 `resources\umid\runtime-info.exe` 取）、`Cosy-MachineType`、`Cosy-MachineCode`、`Cosy-Version: 0.5.6`
-- 余额：`GET /sash/api/v2/me/usage` → `userQuota.remaining + addOnQuota.remaining`
+- 有效期：每笔签到 100 单独成 entitlement，grant+31 天到期；每月登录 500 到当月最后一天 23:59:59
 
 ### MiniMax Code
 - 状态：`GET https://agent.minimax.cn/minimax-cloud/api/v1/signin/status`
 - 领取：`POST /minimax-cloud/api/v1/signin/claim`，body `{}`
 - 签名（两个都要）：`x-signature = md5(ts + 'I*7Cf%WZ#S&%1RlZJ&C2' + body)`；`yy = md5(encodeURIComponent(url含query) + '_' + bodyJson + md5(String(ms)) + 'ooui')`
 - 余额：`GET /minimax-cloud/api/v1/credit/details?page_size=100` → `details[].remaining_amount` 求和（**必须 page_size=100**，默认只回 20 条）
-- query 参数一长串（`device_platform/biz_id=3/app_id=3001/uuid/device_id/.../client=desktop`），照抄 `mm-checkin\claim.js`
+- 有效期：`credit_type 1`（M Plan 套餐）到期 2027-10-28；`credit_type 2`（签到/活动）逐笔约 30 天
 
 ### Loomy
 - 登录：`https://account.xfinfr.com`，HMAC-SHA1 签名（见 `loomy-checkin\sign.js`）
 - 每日额度：`POST https://loomyad.xunfei.cn/api/v1/points/first-login`，body `{}`（幂等，`alreadyProcessed`）
 - **没有签到按钮/接口**：`/points/sign-in`、`/checkin`、`/daily` 等全部 404。每日收益 = 每日赠送额度（`dailyQuota` 5000）+ 新手任务自动入账
 - 余额：`GET /api/v1/points/balance` → `availableBalance`（= `balance` 永久 + `dailyBalance` 每日）
+- 有效期：永久部分不过期；每日 5000 当天有效，按 `dailyCycleDate` 分桶，不结转
 
 ---
 
@@ -144,7 +137,7 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 
 - `checkin-all\mail.js`：纯 Node 标准库 SMTP 客户端（隐式 TLS + AUTH LOGIN），无第三方依赖。支持 `--test` / `--probe` / `--dry` / `--state`。
 - `checkin-all\mail.json`：163 凭据（`hejian0625@163.com` + 授权码），ACL 已收紧；无凭据时 `exit 3` 静默跳过。
-- 主题：正常 `✅ 签到全部正常 · 时间 · 5/5`；有异常 `⚠️ 签到有异常`；有 `exit 2` 时 `🔐 需要重新登录 · <服务名> · 时间`，且正文顶部多一块黄底提示（含失效原因 + 恢复命令）。
+- 主题：正常 `✅ 签到全部正常 · 时间 · 4/4`；有异常 `⚠️ 签到有异常`；有 `exit 2` 时 `🔐 需要重新登录 · <服务名> · 时间`，且正文顶部多一块黄底提示（含失效原因 + 恢复命令）。
 - 正文表格五列：服务 / 状态 / 退出码 / 耗时 / 剩余额度，每行下面附该服务最后几行日志。
 - **剩余额度取的是真实余额，不是累计获得**。历史上错用过 `total_credits`（WorkBuddy 显示 4800，真实 3040.64），已修正。
 
@@ -164,22 +157,30 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 
 ### WorkBuddy 余额口径差 100（未结项，2026-12-07）
 
-- 现象：邮件/`last-run.json` 里 WorkBuddy 剩余 3346，客户端界面显示 3446。
+- 现象：邮件/`last-run.json` 里 WorkBuddy 余额与客户端界面差 100（当天脚本 3346、客户端 3446）。
 - 已确认的服务端事实：`get-user-resource-summary` 的明细为
   `TCACA_code_007_nzdH5h4Nl0 CycleTotalCapacity=2846 CycleRemainCapacity=2846 TotalCount=35`
   `TCACA_code_008_cfWoLwvjU4 CycleTotalCapacity=500 CycleRemainCapacity=500 TotalCount=1`
   合计 3346，`data.TotalCredits=3346`，`CreditGroups` 为 plan_base 500 / benefit 2846 / 其余 0。
-- 时间线：当天 10:20、10:29 两次调用该接口都返回 **3446**；14:20 起变成 **3346**；14:48:54–14:49:46 连续 8 次采样全部稳定 3346。也就是说服务端余额在当天上午之后掉过 100。
+- 时间线：2026-12-07 10:20、10:29 两次调用该接口都返回 **3446**；14:20 起变成 **3346**；14:48:54–14:49:46 连续 8 次采样全部稳定 3346。服务端余额在当天上午之后掉过 100。
 - 现有取数方式（`Packages[].CycleRemainCapacity` 求和）与该接口自报的 `TotalCredits` 一致，**不是脚本读错**。
 - 未做的一步：抓客户端自己调的余额接口，确认它 3446 的构成（可能是另一个字段或含未入包的赠送额）。方向是复用 `wb-checkin` 的 CDP 思路（`grab-token` 一套，9222 端口）录一次请求，**不要凭猜改口径**。
-
-### 凭证续期
-
-Trae（7 天）、Qoder、Loomy（14 天）都没有可用的 refresh 接口，到期后必须人工处理一次。邮件已经会提示（`🔐 需要重新登录`），但**没有自动化恢复**——如果要做，方向是「检测到 exit 2 时自动拉起对应客户端，等 token 回写后再跑一次」（`daily.ps1` 里已有雏形，靠 `-WindowStyle Minimized`）。
+- 2026-12-09 10:20 实测余额 3328（连签 69 天），仍未与客户端核对。
 
 ### 领取后重查余额的真实验证
 
-见第 3 节第 3 条：五个 `claim.js` 的「领取后重查」今天一次都没在真实领取路径上跑过，下个自然日首次签到后要核对 `last-run.json` 的 `Balance` 与客户端是否一致。
+见第 3 节第 3 条：四个 `claim.js` 的「领取后重查」在真实领取路径上的验证仍不完整，首次真实领取后要核对 `last-run.json` 的 `Balance` 与客户端是否一致。
+
+### 凭证续期
+
+Trae（7 天）、Loomy（14 天）都没有可用的 refresh 接口，到期后必须人工处理一次。邮件已经会提示（`🔐 需要重新登录`），但**没有自动化恢复**——如果要做，方向是「检测到 exit 2 时自动拉起对应客户端，等 token 回写后再跑一次」（`daily.ps1` 里已有雏形，靠 `-WindowStyle Minimized`）。
+
+### 积分有效期（2026-12-07 实测）
+
+- Trae：每笔签到 100 单独 31 天到期，最早 12-08 就有一笔；每月 500 到 12-31。
+- MiniMax：套餐 2000 到 2027-10-28；签到积分逐笔约 30 天，滚动到期。
+- WorkBuddy：接口无到期字段；跨月未清零；活动期 2026-09-30 ~ 2026-12-31，之后规则待 2027-01-01 首跑观察。
+- Loomy：永久部分不过期；每日 5000 当天有效。
 
 ---
 
@@ -191,7 +192,7 @@ cd C:\Users\Lenovo\Documents\deepseek-harness\default-workspace\checkin-all
 .\run.ps1 -NoMail
 
 # 只跑某几个
-.\run.ps1 -Only Qoder,MiniMax
+.\run.ps1 -Only MiniMax,Loomy
 
 # 只看表格
 .\run.ps1 -Status
@@ -219,7 +220,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'run.ps1' -Only WorkBudd
 | Windows 账户 | `DESKTOP-SN83EBA\Lenovo` |
 | Node | `D:\nodejs\node.exe`（v24.20.0） |
 | Trae userId | `1141714038826508` |
-| Qoder userId | `01a0ace3-515c-7776-b5ba-1d995fd51f66` |
 | MiniMax realUserID | `343189884558561281` |
 | Loomy userid | `261111092522799027` |
 | WorkBuddy uid | `15d07d30-93b6-4bd4-9761-1879863917a6` |
@@ -238,3 +238,43 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'run.ps1' -Only WorkBudd
 - 已知结论：该账号本周期 25 天签到额度已用完（`quota/records` 拉全量确认），且服务端接口对任何人报错。**不是我们构造的问题**。
 - 账号标识：Doubao user_id `3930094726810905`
 - 若将来要恢复：把 `$Jobs` 里那行加回去，并把 `Tolerate = @(1)` 一并恢复，否则服务端报错会直接算 `FAIL`。
+
+---
+
+## 附录 B：Qoder CN（已下线，2026-12-09）
+
+### 下线依据
+
+Qoder 的「每日签到」本质是活动制：`GET /sash/api/v1/me/campaigns` 里找 `claimStatus=CLAIMABLE` 且 `actionType=CLAIM_BENEFIT` 的活动，再 `POST /sash/api/v1/me/campaigns/{campaignId}/claim`。2026-12-01 至 12-09 每次运行都是 `nothing to claim today`（每天 2~3 次，日志可查），期间余额只减不增：
+
+```
+12-01 1485 → 12-02 1485 → 12-03 1400 → 12-04 1400 → 12-05 1300
+12-06 1300 → 12-07 1200 → 12-08 1100 → 12-09 1000
+```
+
+2026-12-09 实测活动列表只剩两个，且都不是可领取的每日签到：
+
+```
+act-20261203-279  CLAIMED  VIEW_DETAILS  「领 200 Flova 创作积分」   endAt 2026-12-22
+act-20261130-824  CLAIMED  VIEW_DETAILS  「新客首月低至 5 折」       endAt 2026-12-31
+```
+
+结论：Qoder 侧的每日发放活动已停（或本账号不再有资格），继续跑只会每天报 `nothing to claim` 并占 2 秒，故从 `$Jobs` 移除，`qoder-checkin` 目录保留。
+
+### 接口与凭证（留档）
+
+- 活动：`GET https://openapi.qoder.com.cn/sash/api/v1/me/campaigns`，**必须带 `Cosy-ClientType: 10`**，否则静默返回空列表
+- 领取：`POST /sash/api/v1/me/campaigns/{campaignId}/claim`（用 **uuid campaignId**，不是 campaignKey）
+- 头：`Authorization: Bearer <token>`、`Cosy-MachineId`、`Cosy-MachineToken`（`D:\Program Files\Qoder CN\resources\umid\runtime-info.exe`）、`Cosy-MachineType`、`Cosy-MachineCode`、`Cosy-Version: 0.5.6`
+- 余额：`GET /sash/api/v2/me/usage` → `userQuota.remaining + addOnQuota.remaining`；`expiresAt=253402214400000`（9999-12-31），额度本身不过期
+- 凭证：`%APPDATA%\com.qodercn.app.stable\auth.v1.dat`，Chromium v10 AES-256-GCM，DPAPI 解 `Local State` 的 `os_crypt.encrypted_key`；无 refresh 接口，靠客户端续期
+- 账号：Qoder userId `01a0ace3-515c-7776-b5ba-1d995fd51f66`
+
+### 恢复条件
+
+等到 `/sash/api/v1/me/campaigns` 重新出现 `claimStatus=CLAIMABLE` + `actionType=CLAIM_BENEFIT` 的活动，再把 `$Jobs` 里那行加回去即可（`daily.ps1`、`claim.js` 都没删）。临时探测命令：
+
+```powershell
+cd ..\qoder-checkin
+node claim.js --status
+```

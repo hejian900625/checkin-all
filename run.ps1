@@ -30,7 +30,6 @@ function Log([string]$msg) {
 $Jobs = @(
     [pscustomobject]@{ Name = 'WorkBuddy'; Dir = 'wb-checkin';     Timeout = 300; Note = 'www.workbuddy.cn';   Tolerate = @() },
     [pscustomobject]@{ Name = 'Trae';      Dir = 'trae-checkin';   Timeout = 300; Note = 'api.trae.cn';        Tolerate = @() },
-    [pscustomobject]@{ Name = 'Qoder';     Dir = 'qoder-checkin';  Timeout = 300; Note = 'openapi.qoder.com.cn'; Tolerate = @() },
     [pscustomobject]@{ Name = 'MiniMax';   Dir = 'mm-checkin';     Timeout = 300; Note = 'agent.minimax.cn';   Tolerate = @() },
     [pscustomobject]@{ Name = 'Loomy';     Dir = 'loomy-checkin';  Timeout = 180; Note = 'loomyad.xunfei.cn';  Tolerate = @() }
 )
@@ -170,7 +169,6 @@ $bad = @($results | Where-Object { $_.State -ne 'OK' -and $_.State -ne 'WARN' })
 # ASCII only: Windows PowerShell 5.1 mangles UTF-8 CJK literals in .ps1 sources.
 $reauthHints = @{
     'Loomy'     = @{ Hint = 'Loomy session expires after ~14 days; phone SMS code required'; Command = 'cd ' + (Join-Path $Ws 'loomy-checkin') + '; D:\nodejs\node.exe login.js send <phone>' }
-    'Qoder'     = @{ Hint = 'Qoder token expired and cannot be refreshed offline; open the client once'; Command = 'cd ' + (Join-Path $Ws 'qoder-checkin') + '; .\daily.ps1' }
     'Trae'      = @{ Hint = 'Trae token expired (7 days); open the client once'; Command = 'cd ' + (Join-Path $Ws 'trae-checkin') + '; .\daily.ps1' }
     'MiniMax'   = @{ Hint = 'MiniMax refresh token family invalidated; re-login with QR in the client'; Command = 'cd ' + (Join-Path $Ws 'mm-checkin') + '; .\daily.ps1' }
     'WorkBuddy' = @{ Hint = 'WorkBuddy token expired; open the client once'; Command = 'cd ' + (Join-Path $Ws 'wb-checkin') + '; .\daily.ps1' }

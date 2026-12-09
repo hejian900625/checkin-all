@@ -9,3 +9,4 @@ last-run.json
 # 备份与多跑产物
 *.bak-*
 last-run-*.json
+tmp-credits/
