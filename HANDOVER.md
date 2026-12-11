@@ -3,6 +3,8 @@
 > 初版：2026-11-18 14:45（Asia/Shanghai）
 > 修订：2026-12-07 14:52（Doubao 下线，改五服务；补「余额取最后一条 BALANCE」；新增 WorkBuddy 余额口径未结项）
 > 修订：2026-12-09 10:25（Qoder 下线，改四服务；连续 9 天无 CLAIMABLE 活动，余额只减不增）
+> 修订：2026-12-11 16:20（SCNet 接入，改五服务；接口只能从客户端渲染进程调用，走 CDP）
+> 修订：2026-12-11 16:26（SCNet 下线，改回四服务；接入规则：必须打开客户端才能签到的服务不接入）
 > 接手须知：先读这份，再读各目录的 README，最后才动代码。
 
 ---
@@ -10,6 +12,8 @@
 ## 1. 一句话现状
 
 四个桌面 AI 客户端的「每日签到 / 每日领额度」已经全部改成**不开客户端的纯 HTTP 自动化**，由一个 Windows 计划任务 `DailyCheckinAll` 统一调度，跑完自动发汇总邮件到 `181013051@qq.com`。
+
+**接入规则（2026-12-11 定）：签到必须打开客户端才能完成的，一律不接入。** SCNet 接入当天验证后即下线（见附录 C）——它的接口只认客户端渲染进程里的请求，必须拉起客户端走 CDP，不符合纯 HTTP 的标准。
 
 两个服务已下线、目录保留作归档：DoubaoWork（`882607f`，见**附录 A**）、Qoder CN（2026-12-09，见**附录 B**）。
 
@@ -21,6 +25,8 @@
 | Loomy（讯飞） | `D:\Program Files\Loomy` | 无签到按钮，每日赠送额度自动刷新 | ✅ 正常 |
 
 计划任务当前状态：`Ready`、`Last Result: 0`、三个触发点 `10:20 / 14:20 / 22:20`。`run.ps1` 的 `$Jobs` 只有上述四项（`run.ps1:30-35`）。
+
+已下线、目录保留作归档：DoubaoWork（附录 A）、Qoder CN（附录 B）、SCNet（附录 C）。
 
 ---
 
@@ -34,6 +40,7 @@ wb-checkin/        WorkBuddy
 trae-checkin/      Trae CN
 mm-checkin/        MiniMax Code
 loomy-checkin/     Loomy
+scnet-checkin/     SCNet（已下线，不调度，仅归档）
 qoder-checkin/     Qoder CN（已下线，不调度，仅归档）
 doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 ```
@@ -106,7 +113,7 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 ### WorkBuddy
 - 签到：`POST https://www.workbuddy.cn/v2/billing/meter/checkin-activity-status` / `daily-checkin`，body `{}`
 - 头：`Authorization: Bearer <accessToken>`、`X-User-Id`、可选 `X-Device-Token`（TuringShield）
-- 码：`0` 成功 / `1001` 已签到 / `1002` 无资格 / `1003` 活动结束
+- 码：`0` 成功 / `1001`、`10001` 已签到（2026-12-09 实测 `daily-checkin` 返回 `10001 今天已签到，请明天再来`）/ `1002` 无资格 / `1003` 活动结束
 - 余额：`POST /billing/meter/get-user-resource-summary` → `Packages[].CycleRemainCapacity` 求和，**必须带 UA + `Accept-Language: zh`**，否则 `10085 请求不合法`
 - 口径未结项：2026-12-07 服务端返回 3346、客户端显示 3446，差 100，见第 8 节
 
@@ -130,6 +137,7 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 - **没有签到按钮/接口**：`/points/sign-in`、`/checkin`、`/daily` 等全部 404。每日收益 = 每日赠送额度（`dailyQuota` 5000）+ 新手任务自动入账
 - 余额：`GET /api/v1/points/balance` → `availableBalance`（= `balance` 永久 + `dailyBalance` 每日）
 - 有效期：永久部分不过期；每日 5000 当天有效，按 `dailyCycleDate` 分桶，不结转
+
 
 ---
 
@@ -166,6 +174,7 @@ doubao-checkin/    DoubaoWork（已下线，不调度，仅归档）
 - 现有取数方式（`Packages[].CycleRemainCapacity` 求和）与该接口自报的 `TotalCredits` 一致，**不是脚本读错**。
 - 未做的一步：抓客户端自己调的余额接口，确认它 3446 的构成（可能是另一个字段或含未入包的赠送额）。方向是复用 `wb-checkin` 的 CDP 思路（`grab-token` 一套，9222 端口）录一次请求，**不要凭猜改口径**。
 - 2026-12-09 10:20 实测余额 3328（连签 69 天），仍未与客户端核对。
+- 2026-12-09 10:26~10:34 之间，`checkin-activity-status` 曾短暂返回 `streak_days=0`、`total_credits=0`，约 8 分钟后自行恢复为 69 / 6900；期间余额始终 3328，当天 08:54 的 `+100` 已到账。属于服务端短时数据抖动，不是签到失效。同窗口 `daily-checkin` 返回 HTTP 400 + `{"code":10001,"msg":"今天已签到，请明天再来"}`，故 `claim.js` 已同时兼容 `1001` 与 `10001`。
 
 ### 领取后重查余额的真实验证
 
@@ -205,6 +214,7 @@ schtasks /Query /TN 'DailyCheckinAll' /V /FO LIST | Select-String 'Last Result'
 cd ..\loomy-checkin
 D:\nodejs\node.exe login.js send 13822190625
 D:\nodejs\node.exe login.js verify 13822190625 <6位码> <MSGID>
+
 
 # 改完 run.ps1 的两步验证（必做）
 $b=[System.IO.File]::ReadAllBytes('run.ps1'); "nonAscii=$(@($b | Where-Object { $_ -gt 127 }).Count)"   # 必须 0
@@ -278,3 +288,48 @@ act-20261130-824  CLAIMED  VIEW_DETAILS  「新客首月低至 5 折」       en
 cd ..\qoder-checkin
 node claim.js --status
 ```
+
+---
+
+## 附录 C：SCNet（计算服务，已下线，2026-12-11）
+
+### 下线依据
+
+接入当天（2026-12-11）即下线，原因是**签到必须打开客户端才能完成**，不符合「纯 HTTP 自动化」的接入标准：
+
+- `www.scnet.cn/acx/*` 接口拒绝 Node/curl 直连，无论怎么带 `Token` 头都回 `401 用户未登录`。
+  HTTP/1.1、HTTP/2、完整浏览器 UA、`sec-ch-ua*`、`Origin/Referer`、`Sec-Fetch-*`、header 大小写、`token`/`Token` 两种写法全部试过，无效。
+- 唯一可行路径是客户端渲染进程里的 `fetch`：`scnet.cmd attach` 取 CDP 端点 → `Runtime.evaluate`。
+  这意味着每次签到都要拉起 `计算服务.exe`，和「不开客户端」的目标冲突。
+- 实测证据（接入当天的真实运行）：
+
+```
+16:22:14 --- SCNet (www.scnet.cn)
+16:22:29     OK exit=0 15s :: BALANCE {"service":"SCNet","remaining":129267246,"capacity":130000000,...
+```
+
+功能本身是通的（每日 3000 万 `SCNet-Max` Tokens，7 天有效；余额 `129,267,246 / 130,000,000`），
+下线的唯一理由是不符合接入规则。
+
+### 归档内容（`scnet-checkin\`）
+
+- `claim.js`：CDP 渲染端 fetch，活动查询/领取/余额统计，输出 `BALANCE {json}`
+- `daily.ps1`：拉起客户端、`attach`/`detach`、日志与退出码（纯 ASCII）
+- `README.md`：接口、余额口径、踩坑记录
+
+### 接口与凭证（留档）
+
+- 活动：`POST /acx/operation/market/activity/published/list`（`activityType=clientActivity`、`status=enable`）
+  - `8pL1aTrZ`「客户端每日领取Token活动」：每天 3000 万 `SCNet-Max` Tokens，领取后 7 天有效，12-08 ~ 12-31
+  - `wfdR9TsM`「客户端双十一活动」：一次性 `GLM-5.3-Flash` 1 亿 Tokens，11-06 ~ 12-31
+- 状态：`POST /acx/market/coupon/redeem-status`，body `{"activityCodeList":[...],"activityCode":"<第一个>"}`；已领 = `status === 20`
+- 领取：`POST /acx/market/coupon/claim-and-redeem`，body `{"activityCode":"..."}`；已领错误码 `MARKET030037`（“您已试用过此商品”）
+- 余额：`GET /acx/user/customer/group/curuser-group-list?start=0&limit=9999` 取 `isGroupLeader=Leader` 的 `accountId`，
+  再 `POST /acx/charge/account/llmapi/resource/list/statistics`，body `{"accountId":"..."}`；有效资源包 `list[].balance` 求和
+- 凭证：`%APPDATA%\scnet-client\config.json` 的 `accessToken`（JWT，payload `expireTime` 毫秒），7 天有效，无 refresh 接口
+- 账号：`ac8n2rjh16`（userId `12616005590`），团队 accountId `2122864865860616193`（Leader）
+
+### 恢复条件
+
+除非官方提供纯 HTTP 的签到/领券接口（不依赖客户端登录态注入），否则不要恢复。
+若要临时手动领取，直接打开客户端在活动页领取即可。

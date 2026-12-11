@@ -2,7 +2,9 @@
 
 把 WorkBuddy / Trae / MiniMax / Loomy 四个每日签到合并成**一个** Windows 计划任务 `DailyCheckinAll`。
 
-DoubaoWork（2026-12-07）与 Qoder CN（2026-12-09）已下线：目录保留在平级位置作归档，执行器不再调度，细节见 `HANDOVER.md` 附录 A / 附录 B。
+DoubaoWork（2026-12-07）、Qoder CN（2026-12-09）与 SCNet（2026-12-11）已下线：目录保留在平级位置作归档，执行器不再调度，细节见 `HANDOVER.md` 附录 A / 附录 B / 附录 C。
+
+**接入规则：签到必须靠打开客户端才能完成的，一律不接入。** SCNet 的接口只认客户端渲染进程里的请求，必须拉起客户端走 CDP，因此接入当天即下线。
 
 ## 结构
 
@@ -130,7 +132,8 @@ cd C:\Users\Lenovo\Documents\deepseek-harness\default-workspace\checkin-all
 
 ## 注意
 
-- 各子目录里的 `task.xml` 只是留档，对应计划任务已删除，不要再单独注册，否则会和 `DailyCheckinAll` 重复触发。只有 `wb-checkin` / `trae-checkin` / `mm-checkin` / `loomy-checkin` 四个在调度里，`qoder-checkin` / `doubao-checkin` 已下线。
+- 各子目录里的 `task.xml` 只是留档，对应计划任务已删除，不要再单独注册，否则会和 `DailyCheckinAll` 重复触发。只有 `wb-checkin` / `trae-checkin` / `mm-checkin` / `loomy-checkin` 四个在调度里，`qoder-checkin` / `doubao-checkin` / `scnet-checkin` 已下线。
+- **不要接入必须打开客户端才能签到的服务**（SCNet 就是例子：接口只认客户端渲染进程的请求，Node 直连恒 401）。WorkBuddy 的客户端兜底只在 token 失效时用，常规路径仍是纯 HTTP。
 - MiniMax 的 refreshToken 是「一次性、轮换、家族失效」，执行器串行调用、不并发，也不在客户端运行时插手刷新，这一点不能改。
 - 全局日志在 `checkin-all/logs/`，排障时先看它，再进具体服务目录的 `logs/` 看细节。
 

@@ -4,6 +4,7 @@
 // Usage:
 //   node mail.js [--state last-run.json] [--config mail.json] [--to a@b.c] [--dry]
 //   node mail.js --test            # send a one-line connectivity test
+//   node mail.js --reminder        # send the standalone "open these clients" reminder
 //
 // mail.json:
 //   { "host": "smtp.163.com", "port": 465, "secure": true,
@@ -299,6 +300,47 @@ function buildMessage(cfg, subject, html) {
   ].join('\r\n');
 }
 
+// ---- standalone "open these clients" reminder ------------------------------
+
+// Services that have no automated check-in and must be opened by hand each day.
+const MANUAL_CLIENTS = [
+  { name: 'Alice',      exe: 'D:\\Program Files\\Alice\\Alice.exe',            reason: '客户端未接入自动化' },
+  { name: 'DoubaoWork', exe: 'D:\\Program Files\\DoubaoWork\\DoubaoWork.exe',  reason: '已下线：接口恒报 710010702' },
+  { name: 'SCNet',      exe: 'D:\\Program Files\\scnet-client\\计算服务.exe',   reason: '已下线：接口只认客户端渲染进程' },
+];
+
+function buildReminderHtml(stamp) {
+  const items = MANUAL_CLIENTS.map((c) => {
+    const exists = fs.existsSync(c.exe);
+    return '<tr>'
+      + '<td style="padding:8px 10px;border-bottom:1px solid #eee;white-space:nowrap;font-weight:600">'
+      + esc(c.name) + '</td>'
+      + '<td style="padding:8px 10px;border-bottom:1px solid #eee;color:#666;word-break:break-all">'
+      + esc(c.exe) + (exists ? '' : '<br><span style="color:#b00">⚠️ 路径不存在，可能已移动或卸载</span>') + '</td>'
+      + '<td style="padding:8px 10px;border-bottom:1px solid #eee;color:#5a4a2a">'
+      + esc(c.reason) + '</td>'
+      + '</tr>';
+  }).join('');
+  return '<!doctype html><html><body style="margin:0;padding:18px;background:#f7f7f8;'
+    + 'font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#222">'
+    + '<div style="max-width:720px;margin:0 auto;background:#fff;border-radius:10px;overflow:hidden;'
+    + 'box-shadow:0 1px 3px rgba(0,0,0,.08)">'
+    + '<div style="padding:16px 20px;background:#b7791f;color:#fff">'
+    + '<div style="font-size:16px;font-weight:600">🧤 每日提醒：打开客户端签到</div>'
+    + '<div style="font-size:12px;opacity:.85;margin-top:4px">' + esc(stamp) + '</div></div>'
+    + '<div style="margin:14px 20px 0;font-size:13px;line-height:1.7">'
+    + '以下 <b>' + MANUAL_CLIENTS.length + '</b> 个客户端没有自动化签到，请手动打开一次完成当日签到：</div>'
+    + '<table style="width:auto;min-width:560px;margin:10px 20px 16px;border-collapse:collapse;font-size:13px">'
+    + '<thead><tr style="background:#fafafa;color:#555;font-size:12px">'
+    + '<th style="padding:8px 10px;text-align:left;border-bottom:1px solid #eee">客户端</th>'
+    + '<th style="padding:8px 10px;text-align:left;border-bottom:1px solid #eee">安装路径</th>'
+    + '<th style="padding:8px 10px;text-align:left;border-bottom:1px solid #eee">说明</th>'
+    + '</tr></thead><tbody>' + items + '</tbody></table>'
+    + '<div style="padding:12px 20px;color:#888;font-size:12px;border-top:1px solid #f0f0f0">'
+    + '由 checkin-all 自动发送 · 与签到汇总邮件分开</div>'
+    + '</div></body></html>';
+}
+
 // ---- main ------------------------------------------------------------------
 
 async function probe(cfg) {
@@ -377,7 +419,14 @@ async function probe(cfg) {
   }
 
   let subject, html;
-  if (args.test) {
+  if (args.reminder) {
+    const now = new Date();
+    const stamp = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-'
+      + String(now.getDate()).padStart(2, '0') + ' ' + String(now.getHours()).padStart(2, '0') + ':'
+      + String(now.getMinutes()).padStart(2, '0');
+    subject = '🧤 每日提醒：打开客户端签到 · ' + stamp;
+    html = buildReminderHtml(stamp);
+  } else if (args.test) {
     const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19);
     subject = '签到通知测试 · ' + stamp;
     html = '<p>这是一封来自 checkin-all 的测试邮件。</p><p>SMTP: ' + esc(mail.host) + ':' + esc(mail.port)
