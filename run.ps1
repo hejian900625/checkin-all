@@ -213,6 +213,10 @@ if (-not $NoMail) {
         $mailOut = & $nodeExe $mailJs --state $StateFile 2>&1
         foreach ($l in $mailOut) { Log ('  ' + $l) }
         Log ('mail exit=' + $LASTEXITCODE)
+        # standalone reminder mail: open the clients to sign in (separate from summary)
+        $reminderOut = & $nodeExe $mailJs --reminder 2>&1
+        foreach ($l in $reminderOut) { Log ('  reminder: ' + $l) }
+        Log ('reminder mail exit=' + $LASTEXITCODE)
     }
 }
 

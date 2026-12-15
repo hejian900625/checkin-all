@@ -1,5 +1,7 @@
 # checkin-all —— 四个签到服务统一调度
 
+> **2026-12-15：已全部停用。** 四个服务的积分都不再累计，计划任务 `DailyCheckinAll` 已 `Disable`（`schtasks /Query /TN DailyCheckinAll` 显示 `Disabled`）。要恢复：`schtasks /Change /TN DailyCheckinAll /ENABLE`。
+
 把 WorkBuddy / Trae / MiniMax / Loomy 四个每日签到合并成**一个** Windows 计划任务 `DailyCheckinAll`。
 
 DoubaoWork（2026-12-07）、Qoder CN（2026-12-09）与 SCNet（2026-12-11）已下线：目录保留在平级位置作归档，执行器不再调度，细节见 `HANDOVER.md` 附录 A / 附录 B / 附录 C。
